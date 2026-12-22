@@ -89,11 +89,11 @@ namespace EGO.Battle
 
     public static class DamageCalculator
     {
-        // TEMPORARY Phase 1 formula. Replace only after verifying the approved Workshop 56 formula.
+        // Workshop 56 ratio defense: K=1000 is a provisional balance constant.
         public static int Calculate(int attack, int defense)
         {
             if (attack < 0 || defense < 0) throw new ArgumentOutOfRangeException();
-            return Math.Max(1, (int)((long)attack * 100L / (100L + defense)));
+            return Math.Max(1, (int)((long)attack * 1000L / (1000L + defense)));
         }
     }
 
