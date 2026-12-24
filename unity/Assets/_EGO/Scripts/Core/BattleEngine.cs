@@ -108,21 +108,16 @@ namespace EGO.Battle
             var input = setups.ToList();
             Validate(input);
             var heroes = input.Select(x => new BattleHero(x)).ToList();
+            long allyEntryMaxHp = heroes.Where(h => h.Team == Team.Ally).Sum(h => (long)h.MaxHp);
+            long enemyEntryMaxHp = heroes.Where(h => h.Team == Team.Enemy).Sum(h => (long)h.MaxHp);
             var events = new List<BattleEvent>();
             var random = new BattleRandom(seed);
+            var turnOrder = CreateTurnOrder(heroes, seed);
 
             for (int round = 1; round <= MaxRounds; round++)
             {
                 events.Add(new BattleEvent(round, BattleEventType.RoundStarted));
-                // Speed only determines order. Ties: formation position, then ally before enemy.
-                var order = heroes.Where(h => h.IsAlive)
-                    .OrderByDescending(h => h.Speed)
-                    .ThenBy(h => h.Position)
-                    .ThenBy(h => h.Team)
-                    .ThenBy(h => h.Id, StringComparer.Ordinal)
-                    .ToList();
-
-                foreach (var actor in order)
+                foreach (var actor in turnOrder)
                 {
                     if (!actor.IsAlive) continue;
                     var targets = heroes.Where(h => h.Team != actor.Team && h.IsAlive)
@@ -143,15 +138,35 @@ namespace EGO.Battle
                 }
             }
 
-            // Timeout: compare living hero count, then total remaining HP; exact tie is a draw.
+            // Timeout: compare living hero count, then remaining HP relative to entry max HP.
             int allyCount = heroes.Count(h => h.Team == Team.Ally && h.IsAlive);
             int enemyCount = heroes.Count(h => h.Team == Team.Enemy && h.IsAlive);
             long allyHp = heroes.Where(h => h.Team == Team.Ally).Sum(h => (long)h.Hp);
             long enemyHp = heroes.Where(h => h.Team == Team.Enemy).Sum(h => (long)h.Hp);
+            // Cross-multiply exactly. Six int-sized HP values per side can exceed long when multiplied.
+            int hpRatioOrder = ((decimal)allyHp * enemyEntryMaxHp)
+                .CompareTo((decimal)enemyHp * allyEntryMaxHp);
             var outcome = allyCount != enemyCount
                 ? (allyCount > enemyCount ? BattleOutcome.AllyWin : BattleOutcome.EnemyWin)
-                : (allyHp > enemyHp ? BattleOutcome.AllyWin : allyHp < enemyHp ? BattleOutcome.EnemyWin : BattleOutcome.Draw);
+                : (hpRatioOrder > 0 ? BattleOutcome.AllyWin : hpRatioOrder < 0 ? BattleOutcome.EnemyWin : BattleOutcome.Draw);
             return Finish(outcome, MaxRounds, events, heroes);
+        }
+
+        private static BattleHero[] CreateTurnOrder(List<BattleHero> heroes, uint seed)
+        {
+            // Canonicalize the input before shuffling. Keep turn-order draws separate from targeting.
+            var shuffled = heroes.OrderBy(hero => hero.Id, StringComparer.Ordinal).ToArray();
+            var tieRandom = new BattleRandom(seed);
+            for (int i = shuffled.Length - 1; i > 0; i--)
+            {
+                int j = tieRandom.Next(i + 1);
+                var hero = shuffled[i];
+                shuffled[i] = shuffled[j];
+                shuffled[j] = hero;
+            }
+
+            // Stable sort preserves the seeded priority for equal speeds.
+            return shuffled.OrderByDescending(hero => hero.Speed).ToArray();
         }
 
         private static BattleResult Finish(BattleOutcome outcome, int round, List<BattleEvent> events, List<BattleHero> heroes)

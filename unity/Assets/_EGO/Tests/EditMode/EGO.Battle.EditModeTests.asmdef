@@ -1,7 +1,9 @@
 {
   "name": "EGO.Battle.EditModeTests",
   "rootNamespace": "EGO.Tests",
-  "references": [],
+  "references": [
+    "EGO.Battle"
+  ],
   "optionalUnityReferences": [
     "TestAssemblies"
   ],
